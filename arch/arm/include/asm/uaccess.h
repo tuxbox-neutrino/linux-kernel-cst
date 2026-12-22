@@ -165,7 +165,7 @@ extern int __put_user_8(void *, unsigned long long);
 	({								\
 		unsigned long __limit = current_thread_info()->addr_limit - 1; \
 		const typeof(*(p)) __user *__tmp_p = (p);		\
-		register const typeof(*(p)) __r2 asm("r2") = (x);	\
+		register typeof(*(p)) __r2 asm("r2") = (x);		\
 		register const typeof(*(p)) __user *__p asm("r0") = __tmp_p; \
 		register unsigned long __l asm("r1") = __limit;		\
 		register int __e asm("r0");				\
@@ -187,6 +187,7 @@ extern int __put_user_8(void *, unsigned long long);
 		__e;							\
 	})
 
+/* no const on __r2: newer gcc then keeps the value out of r2 */
 #define put_user(x,p)							\
 	({								\
 		might_fault();						\
