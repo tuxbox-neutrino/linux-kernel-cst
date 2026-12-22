@@ -55,11 +55,26 @@ struct tda10023_state {
 	u8 pll_p;
 	u8 pll_n;
 	u32 sysclk;
+	s16 deltaf;
 };
 
 #define dprintk(x...)
 
 static int verbose;
+
+/* register values, indexed by enum tda10023_output_mode */
+static const struct {
+	u8 intp1;	/* 0x12 */
+	u8 intp2;	/* 0x20 */
+	u8 intps;	/* 0x2c */
+} ts_modes[] = {
+	{ 0x00, 0x00, 0x00 },	/* unused: init table defaults */
+	{ 0xe0, 0x04, 0x0d },	/* TDA10023_OUTPUT_MODE_PARALLEL_A */
+	{ 0xa1, 0x05, 0x0d },	/* TDA10023_OUTPUT_MODE_PARALLEL_B */
+	{ 0xa0, 0x06, 0x0d },	/* TDA10023_OUTPUT_MODE_PARALLEL_C */
+	{ 0xa1, 0x07, 0x70 },	/* TDA10023_OUTPUT_MODE_SERIAL_A */
+	{ 0xa0, 0x07, 0x70 },	/* TDA10023_OUTPUT_MODE_SERIAL_B */
+};
 
 static u8 tda10023_readreg (struct tda10023_state* state, u8 reg)
 {
@@ -243,7 +258,7 @@ static int tda10023_init (struct dvb_frontend *fe)
 /* 015 */ 0x29, 0xff, ((state->pll_p-1)<<6)|(state->pll_n-1),
 			   /* GPR FSAMPLING=1 */
 /* 018 */ 0x00, 0xff, REG0_INIT_VAL,
-/* 021 */ 0x2a, 0xff, 0x08,  /* PLL3 PSACLK=1 */
+/* 021 */ 0x2a, 0xff, 0x58,  /* PLL3 PSACLK=1 */
 /* 024 */ 0xff, 0x64, 0x00,  /* Sleep 100ms */
 /* 027 */ 0x1f, 0xff, 0x00,  /* RESET */
 /* 030 */ 0xff, 0x64, 0x00,  /* Sleep 100ms */
@@ -255,7 +270,7 @@ static int tda10023_init (struct dvb_frontend *fe)
 /* 045 */ 0x2e, 0xbf, 0x30,  /* AGCCONF2 TRIAGC=0,POSAGC=ENAGCIF=1
 				       PPWMTUN=0 PPWMIF=0 */
 /* 048 */ 0x01, 0xff, 0x30,  /* AGCREF */
-/* 051 */ 0x1e, 0x84, 0x84,  /* CONTROL SACLK_ON=1 */
+/* 051 */ 0x1e, 0xc4, 0xc0,  /* CONTROL SACLK_ON=1 */
 /* 054 */ 0x1b, 0xff, 0xc8,  /* ADC TWOS=1 */
 /* 057 */ 0x3b, 0xff, 0xff,  /* IFMAX */
 /* 060 */ 0x3c, 0xff, 0x00,  /* IFMIN */
@@ -263,35 +278,43 @@ static int tda10023_init (struct dvb_frontend *fe)
 /* 066 */ 0x35, 0xff, 0xff,  /* TUNMAX */
 /* 069 */ 0x36, 0xff, 0x00,  /* TUNMIN */
 /* 072 */ 0x06, 0xff, 0x7f,  /* EQCONF1 POSI=7 ENADAPT=ENEQUAL=DFE=1 */
-/* 075 */ 0x1c, 0x30, 0x30,  /* EQCONF2 STEPALGO=SGNALGO=1 */
-/* 078 */ 0x37, 0xff, 0xf6,  /* DELTAF_LSB */
-/* 081 */ 0x38, 0xff, 0xff,  /* DELTAF_MSB */
+/* 075 */ 0x1c, 0x38, 0x30,  /* EQCONF2 STEPALGO=SGNALGO=1 */
+/* 078 */ 0x37, 0xff, (state->deltaf & 0xff),  /* DELTAF_LSB */
+/* 081 */ 0x38, 0xff, (state->deltaf >> 8),  /* DELTAF_MSB */
 /* 084 */ 0x02, 0xff, 0x93,  /* AGCCONF1  IFS=1 KAGCIF=2 KAGCTUN=3 */
-/* 087 */ 0x2d, 0xff, 0xf6,  /* SWEEP SWPOS=1 SWDYN=7 SWSTEP=1 SWLEN=2 */
-/* 090 */ 0x04, 0x10, 0x00,  /* SWRAMP=1 */
-/* 093 */ 0x12, 0xff, TDA10023_OUTPUT_MODE_PARALLEL_B, /*
+/* 087 */ 0x2d, 0xff, 0x86,  /* SWEEP SWPOS=1 SWDYN=0 SWSTEP=1 SWLEN=2 */
+/* 090 */ 0x04, 0x1f, 0x1f,
+/* 093 */ 0x12, 0xff, 0xa1, /*
 				INTP1 POCLKP=1 FEL=1 MFS=0 */
-/* 096 */ 0x2b, 0x01, 0xa1,  /* INTS1 */
-/* 099 */ 0x20, 0xff, 0x04,  /* INTP2 SWAPP=? MSBFIRSTP=? INTPSEL=? */
+/* 096 */ 0x2b, 0x05, 0x05,  /* INTS1 */
+/* 099 */ 0x20, 0xff, 0x05,  /* INTP2 SWAPP=? MSBFIRSTP=? INTPSEL=? */
 /* 102 */ 0x2c, 0xff, 0x0d,  /* INTP/S TRIP=0 TRIS=0 */
-/* 105 */ 0xc4, 0xff, 0x00,
-/* 108 */ 0xc3, 0x30, 0x00,
-/* 111 */ 0xb5, 0xff, 0x19,  /* ERAGC_THD */
-/* 114 */ 0x00, 0x03, 0x01,  /* GPR, CLBS soft reset */
-/* 117 */ 0x00, 0x03, 0x03,  /* GPR, CLBS soft reset */
-/* 120 */ 0xff, 0x64, 0x00,  /* Sleep 100ms */
-/* 123 */ 0xff, 0xff, 0xff
+/* 105 */ 0x1f, 0x02, 0x02,
+/* 108 */ 0xff, 0x64, 0x00,  /* Sleep 100ms */
+/* 111 */ 0xc4, 0xff, 0x8a,
+/* 114 */ 0xc3, 0x30, 0x30,
+/* 117 */ 0xb5, 0xff, 0x19,  /* ERAGC_THD */
+/* 120 */ 0x00, 0x03, 0x01,  /* GPR, CLBS soft reset */
+/* 123 */ 0x00, 0x03, 0x03,  /* GPR, CLBS soft reset */
+/* 126 */ 0xff, 0x64, 0x00,  /* Sleep 100ms */
+/* 129 */ 0xff, 0xff, 0xff
 };
 	dprintk("DVB: TDA10023(%d): init chip\n", fe->dvb->num);
 
 	/* override default values if set in config */
-	if (state->config->deltaf) {
-		tda10023_inittab[80] = (state->config->deltaf & 0xff);
-		tda10023_inittab[83] = (state->config->deltaf >> 8);
+	if (state->config->output_mode) {
+		switch (state->config->output_mode) {
+		case TDA10023_OUTPUT_MODE_PARALLEL_A:
+		case TDA10023_OUTPUT_MODE_PARALLEL_B:
+		case TDA10023_OUTPUT_MODE_PARALLEL_C:
+		case TDA10023_OUTPUT_MODE_SERIAL_A:
+		case TDA10023_OUTPUT_MODE_SERIAL_B:
+			tda10023_inittab[95] = ts_modes[state->config->output_mode].intp1;
+			tda10023_inittab[101] = ts_modes[state->config->output_mode].intp2;
+			tda10023_inittab[104] = ts_modes[state->config->output_mode].intps;
+			break;
+		}
 	}
-
-	if (state->config->output_mode)
-		tda10023_inittab[95] = state->config->output_mode;
 
 	tda10023_writetab(state, tda10023_inittab);
 
@@ -334,14 +357,19 @@ static int tda10023_set_parameters (struct dvb_frontend *fe,
 //	tda10023_writebit (state, 0x04, 0x60, (p->inversion?0:0x20));
 	tda10023_writebit (state, 0x04, 0x40, 0x40);
 	tda10023_setup_reg0 (state, qamvals[qam][0]);
+	tda10023_writebit (state, 0x1f, 0x38, 0x00);
+	msleep(50);
 
 	return 0;
 }
+
+static int tda10023_read_ucblocks(struct dvb_frontend* fe, u32* ucblocks);
 
 static int tda10023_read_status(struct dvb_frontend* fe, fe_status_t* status)
 {
 	struct tda10023_state* state = fe->demodulator_priv;
 	int sync;
+	u32 ucblocks;
 
 	*status = 0;
 
@@ -357,8 +385,10 @@ static int tda10023_read_status(struct dvb_frontend* fe, fe_status_t* status)
 	if (sync & 4)
 		*status |= FE_HAS_SYNC|FE_HAS_VITERBI;
 
-	if (sync & 8)
+	if (sync & 8) {
 		*status |= FE_HAS_LOCK;
+		tda10023_read_ucblocks(fe, &ucblocks);
+	}
 
 	return 0;
 }
@@ -367,28 +397,34 @@ static int tda10023_read_ber(struct dvb_frontend* fe, u32* ber)
 {
 	struct tda10023_state* state = fe->demodulator_priv;
 	u8 a,b,c;
-	a=tda10023_readreg(state, 0x14);
-	b=tda10023_readreg(state, 0x15);
-	c=tda10023_readreg(state, 0x16)&0xf;
-	tda10023_writebit (state, 0x10, 0xc0, 0x00);
 
-	*ber = a | (b<<8)| (c<<16);
-	return 0;
+	if (tda10023_readreg(state, 0x11) & 4) {
+		a=tda10023_readreg(state, 0x14);
+		b=tda10023_readreg(state, 0x15);
+		c=tda10023_readreg(state, 0x16)&0xf;
+		printk("BER = %d\n", a | (b<<8)| (c<<16));
+	}
+
+	/* reports the uncorrected blocks as BER */
+	return tda10023_read_ucblocks(fe, ber);
 }
 
 static int tda10023_read_signal_strength(struct dvb_frontend* fe, u16* strength)
 {
 	struct tda10023_state* state = fe->demodulator_priv;
-	u8 ifgain=tda10023_readreg(state, 0x2f);
+	u8 gain = ~tda10023_readreg(state, 0x17);
+	u16 level = 0;
 
-	u16 gain = ((255-tda10023_readreg(state, 0x17))) + (255-ifgain)/16;
-	// Max raw value is about 0xb0 -> Normalize to >0xf0 after 0x90
-	if (gain>0x90)
-		gain=gain+2*(gain-0x90);
-	if (gain>255)
-		gain=255;
+	/* 0x80..0xb0 -> 0x000f..0xffff */
+	if (gain & 0x80)
+		level = gain ^ 0x80;
 
-	*strength = (gain<<8)|gain;
+	if (level > 0x30)
+		level = 0xffff;
+	else
+		level = level * 0x555 + 15;
+
+	*strength = level;
 	return 0;
 }
 
@@ -396,8 +432,12 @@ static int tda10023_read_snr(struct dvb_frontend* fe, u16* snr)
 {
 	struct tda10023_state* state = fe->demodulator_priv;
 
-	u8 quality = ~tda10023_readreg(state, 0x18);
-	*snr = (quality << 8) | quality;
+	u8 quality = tda10023_readreg(state, 0x18);
+
+	if (tda10023_readreg(state, 0x11) & 4)
+		*snr = ((255 - quality) << 8) | (255 - quality);
+	else
+		*snr = 0;
 	return 0;
 }
 
@@ -483,6 +523,7 @@ struct dvb_frontend *tda10023_attach(const struct tda10023_config *config,
 				     u8 pwm)
 {
 	struct tda10023_state* state = NULL;
+	int deltaf;
 
 	/* allocate memory for the internal state */
 	state = kzalloc(sizeof(struct tda10023_state), GFP_KERNEL);
@@ -510,8 +551,8 @@ struct dvb_frontend *tda10023_attach(const struct tda10023_config *config,
 		/* set default values if not defined in config */
 		state->xtal  = 28920000;
 		state->pll_m = 8;
-		state->pll_p = 4;
 		state->pll_n = 1;
+		state->pll_p = 4;
 	}
 
 	/* calc sysclk */
@@ -520,6 +561,15 @@ struct dvb_frontend *tda10023_attach(const struct tda10023_config *config,
 
 	state->frontend.ops.info.symbol_rate_min = (state->sysclk/2)/64;
 	state->frontend.ops.info.symbol_rate_max = (state->sysclk/2)/4;
+
+	/* DELTAF for an IF of 36.15 MHz */
+	deltaf = 3615 - state->sysclk / 10000;
+	deltaf = deltaf * 8;
+	deltaf = deltaf * 1000 / (int)(state->sysclk / 10000) + 5000;
+	deltaf = deltaf * -4096 / 1000;
+	state->deltaf = deltaf | 0x8000;
+	printk("SYSCLK: %d, DELTAF: %d (%.8X) / %.4X\n",
+		state->sysclk, deltaf, deltaf, state->deltaf);
 
 	dprintk("DVB: TDA10023 %s: xtal:%d pll_m:%d pll_p:%d pll_n:%d\n",
 		__func__, state->xtal, state->pll_m, state->pll_p,
@@ -538,7 +588,7 @@ static struct dvb_frontend_ops tda10023_ops = {
 	.info = {
 		.name = "Philips TDA10023 DVB-C",
 		.type = FE_QAM,
-		.frequency_stepsize = 62500,
+		.frequency_stepsize = 31250,
 		.frequency_min =  47000000,
 		.frequency_max = 862000000,
 		.symbol_rate_min = 0,  /* set in tda10023_attach */

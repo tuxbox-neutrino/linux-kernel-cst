@@ -33,10 +33,11 @@ struct tda1002x_config {
 };
 
 enum tda10023_output_mode {
-	TDA10023_OUTPUT_MODE_PARALLEL_A = 0xe0,
-	TDA10023_OUTPUT_MODE_PARALLEL_B = 0xa1,
-	TDA10023_OUTPUT_MODE_PARALLEL_C = 0xa0,
-	TDA10023_OUTPUT_MODE_SERIAL, /* TODO: not implemented */
+	TDA10023_OUTPUT_MODE_PARALLEL_A = 1,
+	TDA10023_OUTPUT_MODE_PARALLEL_B,
+	TDA10023_OUTPUT_MODE_PARALLEL_C,
+	TDA10023_OUTPUT_MODE_SERIAL_A,
+	TDA10023_OUTPUT_MODE_SERIAL_B,
 };
 
 struct tda10023_config {
@@ -53,7 +54,7 @@ struct tda10023_config {
 	/* MPEG2 TS output mode */
 	u8 output_mode;
 
-	/* input freq offset + baseband conversion type */
+	/* ignored, the driver calculates it for an IF of 36.15 MHz */
 	u16 deltaf;
 };
 
