@@ -15,6 +15,7 @@
 #include <linux/kernel.h>
 #include <linux/export.h>
 #include <linux/io.h>
+#include <linux/memblock.h>
 #include <linux/string.h>
 
 #include <asm/div64.h>
@@ -25,12 +26,17 @@
 #include <asm/system_misc.h>
 
 #include <mach/cx2450x.h>
+#include <mach/kal.h>
 #include <mach/memmap.h>
 
 #include "common.h"
 
 /* space for the ATAG list of the boot loader, read by cnxt_kal */
 #define ATAGLIST_MAX_WORDS		192
+
+/* low memory that belongs to the decoder ARM */
+#define DECARM_PHYS_BASE		0x00010000
+#define DECARM_MEM_SIZE			0x00010000
 
 /* processor interface (PIT) settings, re-loaded for "locked" boot loaders */
 #define PIT_GEN_CLOCK_SYNC		0x00000001
@@ -83,6 +89,9 @@ EXPORT_SYMBOL(decarm_shared_start);
 EXPORT_SYMBOL(decarm_shared_size);
 EXPORT_SYMBOL(decarm_code_start);
 EXPORT_SYMBOL(decarm_code_size);
+
+bool nevis_kal_mem_reserved;
+EXPORT_SYMBOL(nevis_kal_mem_reserved);
 
 unsigned int arm11_pll;
 
@@ -165,6 +174,33 @@ static void __init cx2450x_fixup(struct tag *tags, char **cmdline,
 				 struct meminfo *mi)
 {
 	memcpy(uKernelAtaglist, tags, sizeof(uKernelAtaglist));
+}
+
+static bool __init cx2450x_region_free(phys_addr_t base, phys_addr_t size)
+{
+	return memblock_is_region_memory(base, size) &&
+	       !memblock_is_region_reserved(base, size);
+}
+
+/* keep the memory of the decoders out of the page allocator */
+static void __init cx2450x_reserve(void)
+{
+	memblock_reserve(DECARM_PHYS_BASE, DECARM_MEM_SIZE);
+
+	if (!cx2450x_region_free(KAL_CACHED0_PHYS, KAL_CACHED0_SIZE) ||
+	    !cx2450x_region_free(KAL_CONTENT0_PHYS, KAL_CONTENT0_SIZE) ||
+	    !cx2450x_region_free(KAL_UNCACHED0_PHYS, KAL_UNCACHED0_SIZE) ||
+	    !cx2450x_region_free(KAL_CONTENT1_PHYS, KAL_CONTENT1_SIZE) ||
+	    !cx2450x_region_free(KAL_UNCACHED1_PHYS, KAL_UNCACHED1_SIZE)) {
+		pr_err("nevis: no memory reserved for cnxt_kal\n");
+		return;
+	}
+	memblock_reserve(KAL_CACHED0_PHYS, KAL_CACHED0_SIZE);
+	memblock_reserve(KAL_CONTENT0_PHYS, KAL_CONTENT0_SIZE);
+	memblock_reserve(KAL_CONTENT1_PHYS, KAL_CONTENT1_SIZE);
+	memblock_remove(KAL_UNCACHED0_PHYS, KAL_UNCACHED0_SIZE);
+	memblock_remove(KAL_UNCACHED1_PHYS, KAL_UNCACHED1_SIZE);
+	nevis_kal_mem_reserved = true;
 }
 
 /*
@@ -284,6 +320,7 @@ MACHINE_START(NEVIS, "CST HDx IRD")
 	.atag_offset	= 0x100,
 	.fixup		= cx2450x_fixup,
 	.map_io		= cx2450x_map_io,
+	.reserve	= cx2450x_reserve,
 	.init_early	= cx2450x_init_early,
 	.init_irq	= cx2450x_init_irq,
 	.handle_irq	= cx2450x_handle_irq,
