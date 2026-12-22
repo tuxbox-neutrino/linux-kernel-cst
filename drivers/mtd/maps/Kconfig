@@ -424,4 +424,10 @@ config MTD_LATCH_ADDR
 
           If compiled as a module, it will be called latch-addr-flash.
 
+config MTD_NEVIS_FLASH
+	tristate "CFI flash on NXP CX2450x (Nevis)"
+	depends on ARCH_NEVIS && MTD_CFI
+	select MTD_COMPLEX_MAPPINGS
+	default y
+
 endmenu
