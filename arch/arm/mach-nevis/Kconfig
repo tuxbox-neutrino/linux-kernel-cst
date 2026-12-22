@@ -1,0 +1,7 @@
+if ARCH_NEVIS
+
+config MACH_NEVIS
+	bool "CoolStream nevis receivers (HD1, BSE, Neo, Neo Twin, Zee)"
+	default y
+
+endif

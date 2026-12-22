@@ -433,6 +433,20 @@ config ARCH_NETX
 	help
 	  This enables support for systems based on the Hilscher NetX Soc
 
+config ARCH_NEVIS
+	bool "NXP CX2450x (Nevis)"
+	depends on MMU
+	select ARCH_REQUIRE_GPIOLIB
+	select CLKDEV_LOOKUP
+	select CLKSRC_MMIO
+	select CPU_V6K
+	select GENERIC_CLOCKEVENTS
+	select MULTI_IRQ_HANDLER
+	select USB_ARCH_HAS_EHCI if USB_SUPPORT
+	help
+	  Support for the NXP (formerly Conexant) CX2450x SoC, used in the
+	  CoolStream nevis receivers (HD1, BSE, Neo, Neo Twin, Zee).
+
 config ARCH_IOP13XX
 	bool "IOP13xx-based"
 	depends on MMU
@@ -962,6 +976,8 @@ source "arch/arm/mach-imx/Kconfig"
 source "arch/arm/mach-mxs/Kconfig"
 
 source "arch/arm/mach-netx/Kconfig"
+
+source "arch/arm/mach-nevis/Kconfig"
 
 source "arch/arm/mach-nomadik/Kconfig"
 
