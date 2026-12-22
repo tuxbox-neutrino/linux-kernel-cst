@@ -1484,6 +1484,26 @@ config SERIAL_RP2_NR_UARTS
 	  If multiple cards are present, the default limit of 32 ports may
 	  need to be increased.
 
+config SERIAL_CX2450X
+	bool "Conexant CX2450x SoC UART support"
+	depends on ARCH_NEVIS
+	select SERIAL_CORE
+	default y
+	help
+	  The CX2450x has three UARTs. The driver uses those the boot loader
+	  has routed to pins, the first one is ttyRI0.
+
+config SERIAL_CX2450X_CONSOLE
+	bool "Console on the CX2450x UART"
+	depends on SERIAL_CX2450X
+	select SERIAL_CORE_CONSOLE
+	default y
+
+config SERIAL_CX2450X_BOOTMSG
+	bool "Messages of the decompressor on the CX2450x UART"
+	depends on SERIAL_CX2450X
+	default y
+
 endmenu
 
 endif # TTY
