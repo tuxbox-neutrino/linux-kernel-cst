@@ -42,6 +42,9 @@ ENTRY(__loop_const_udelay)			@ 0 <= r0 <= 0x7fffff06
  */
 
 @ Delay routine
+@ 8 byte aligned: the ARM11 of nevis fetches 8 bytes at once, a loop split
+@ over two such blocks takes 3 cycles per round instead of 2.
+		.align	3
 ENTRY(__loop_delay)
 		subs	r0, r0, #1
 #if 0
