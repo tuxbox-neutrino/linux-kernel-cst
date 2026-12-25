@@ -141,14 +141,14 @@ static void vmac_handle_link_change(struct net_device *dev)
 	if (phydev->duplex != ap->duplex) {
 		u32 tmp;
 
-		tmp = vmac_readl(ap, ENABLE);
+		tmp = vmac_readl(ap, CONTROL);
 
 		if (phydev->duplex)
 			tmp |= ENFL_MASK;
 		else
 			tmp &= ~ENFL_MASK;
 
-		vmac_writel(ap, tmp, ENABLE);
+		vmac_writel(ap, tmp, CONTROL);
 
 		ap->duplex = phydev->duplex;
 		report_change = true;
@@ -603,11 +603,8 @@ static int vmac_rx_receive(struct net_device *dev, int budget)
 		rmb();
 
 		/* break if dma ownership belongs to hw */
-		if (desc->info & cpu_to_le32(BD_DMA_OWN)) {
-			/* safe the dma position */
-			ap->dma_rx_head = vmac_readl(ap, MAC_RXRING_HEAD);
+		if (desc->info & cpu_to_le32(BD_DMA_OWN))
 			break;
-		}
 
 		desc->info = le32_to_cpu(desc->info);
 		if (desc->info & BD_FRST) {
@@ -701,22 +698,20 @@ static void vmac_toggle_irqmask_unlocked(struct net_device *dev, bool enable,
 	vmac_writel(ap, tmp, ENABLE);
 }
 
-static void vmac_toggle_rxint_unlocked(struct net_device *dev, bool enable)
-{
-	vmac_toggle_irqmask_unlocked(dev, enable, RXINT_MASK);
-}
-
-static void vmac_toggle_txint_unlocked(struct net_device *dev, bool enable)
-{
-	vmac_toggle_irqmask_unlocked(dev, enable, TXINT_MASK);
-}
-
 static int vmac_poll(struct napi_struct *napi, int budget)
 {
 	struct vmac_priv *ap;
+	unsigned long flags;
 	int rx_work_done;
 
 	ap = container_of(napi, struct vmac_priv, napi);
+
+	/* Clear the status before looking at the rings: whatever completes
+	 * from here on sets it again and raises an interrupt as soon as the
+	 * mask is open. Clearing it afterwards would lose a packet that
+	 * arrived in between, until the next one comes in.
+	 */
+	vmac_writel(ap, RXINT_MASK | TXINT_MASK, STAT);
 
 	vmac_tx_reclaim_unlocked(ap->dev, false);
 
@@ -729,12 +724,10 @@ static int vmac_poll(struct napi_struct *napi, int budget)
 	/* no more packet in rx/tx queue, remove device from poll queue */
 	napi_complete(napi);
 
-	/* clear status, only 1' affect register state */
-	vmac_writel(ap, RXINT_MASK | TXINT_MASK, STAT);
-
 	/* reenable IRQ */
-	vmac_toggle_rxint_unlocked(ap->dev, true);
-	vmac_toggle_txint_unlocked(ap->dev, true);
+	spin_lock_irqsave(&ap->lock, flags);
+	vmac_toggle_irqmask_unlocked(ap->dev, true, RXINT_MASK | TXINT_MASK);
+	spin_unlock_irqrestore(&ap->lock, flags);
 
 	return rx_work_done;
 }
@@ -747,7 +740,10 @@ static irqreturn_t vmac_intr(int irq, void *dev_instance)
 
 	spin_lock(&ap->lock);
 
-	status = vmac_readl(ap, STAT);
+	/* Leave masked events alone, vmac_poll() relies on them: they have to
+	 * raise an interrupt when it opens the mask again.
+	 */
+	status = vmac_readl(ap, STAT) & vmac_readl(ap, ENABLE);
 	vmac_writel(ap, status, STAT);
 
 	if (unlikely(ap->shutdown))
@@ -756,14 +752,9 @@ static irqreturn_t vmac_intr(int irq, void *dev_instance)
 	if (unlikely(!(status & (TXINT_MASK|RXINT_MASK|MDIO_MASK|ERR_MASK))))
 		dev_err(&ap->pdev->dev, "Spurious IRQ\n");
 
-	if ((status & RXINT_MASK) && (vmac_readl(ap, ENABLE) & RXINT_MASK) &&
-	    (ap->dma_rx_head != vmac_readl(ap, MAC_RXRING_HEAD))) {
-		vmac_toggle_rxint_unlocked(dev, false);
-		napi_schedule(&ap->napi);
-	}
-
-	if ((status & TXINT_MASK) && (vmac_readl(ap, ENABLE) & TXINT_MASK)) {
-		vmac_toggle_txint_unlocked(dev, false);
+	if (status & (RXINT_MASK | TXINT_MASK)) {
+		vmac_toggle_irqmask_unlocked(dev, false,
+					     RXINT_MASK | TXINT_MASK);
 		napi_schedule(&ap->napi);
 	}
 
@@ -1235,10 +1226,10 @@ static void vmac_set_multicast_list(struct net_device *dev)
 	spin_lock_irqsave(&ap->lock, flags);
 
 	promisc = !!(dev->flags & IFF_PROMISC);
-	reg = vmac_readl(ap, ENABLE);
+	reg = vmac_readl(ap, CONTROL);
 	if (promisc != !!(reg & PROM_MASK)) {
 		reg ^= PROM_MASK;
-		vmac_writel(ap, reg, ENABLE);
+		vmac_writel(ap, reg, CONTROL);
 	}
 
 	if (dev->flags & IFF_ALLMULTI)

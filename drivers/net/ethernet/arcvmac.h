@@ -162,9 +162,6 @@ struct vmac_priv {
 	struct dma_fifo rx_ring; /* valid rx buffers */
 	struct dma_fifo tx_ring;
 
-	/* descriptor last polled/processed by the VMAC */
-	unsigned long dma_rx_head;
-
 	/* timer to retry rx skb allocation, if failed during receive */
 	struct timer_list refill_timer;
 	spinlock_t refill_lock;
