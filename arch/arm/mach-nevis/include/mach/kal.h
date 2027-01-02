@@ -24,11 +24,16 @@
 
 /* not mapped by the kernel at all, for ioremap() */
 #define KAL_UNCACHED0_PHYS	0x06400000
-#define KAL_UNCACHED0_SIZE	0x05f00000	/* 95 MB */
+#define KAL_UNCACHED0_SIZE	0x04b00000	/* 75 MB */
 #define KAL_UNCACHED1_PHYS	0x12700000
-#define KAL_UNCACHED1_SIZE	0x01400000	/* 20 MB */
+#define KAL_UNCACHED1_SIZE	0x00d00000	/* 13 MB */
 
-/* false if the box has less memory than the regions need */
-extern bool nevis_kal_mem_reserved;
+/*
+ * What the kernel has reserved, cnxt_kal takes the sizes from here: with other
+ * sizes it would write into memory of the kernel. Both are 0 if the box has
+ * less memory than the regions need.
+ */
+extern unsigned int nevis_kal_uncached0_size;
+extern unsigned int nevis_kal_uncached1_size;
 
 #endif /* __MACH_NEVIS_KAL_H */

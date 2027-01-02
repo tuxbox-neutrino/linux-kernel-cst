@@ -90,8 +90,10 @@ EXPORT_SYMBOL(decarm_shared_size);
 EXPORT_SYMBOL(decarm_code_start);
 EXPORT_SYMBOL(decarm_code_size);
 
-bool nevis_kal_mem_reserved;
-EXPORT_SYMBOL(nevis_kal_mem_reserved);
+unsigned int nevis_kal_uncached0_size;
+unsigned int nevis_kal_uncached1_size;
+EXPORT_SYMBOL(nevis_kal_uncached0_size);
+EXPORT_SYMBOL(nevis_kal_uncached1_size);
 
 unsigned int arm11_pll;
 
@@ -182,7 +184,12 @@ static bool __init cx2450x_region_free(phys_addr_t base, phys_addr_t size)
 	       !memblock_is_region_reserved(base, size);
 }
 
-/* keep the memory of the decoders out of the page allocator */
+/*
+ * Keep the memory of the decoders out of the page allocator.
+ *
+ * The uncached region 1 only holds the frame buffer (7.3 MB) of cnxt_fb. Region 0
+ * leaves room for 8 recordings at once.
+ */
 static void __init cx2450x_reserve(void)
 {
 	memblock_reserve(DECARM_PHYS_BASE, DECARM_MEM_SIZE);
@@ -200,7 +207,8 @@ static void __init cx2450x_reserve(void)
 	memblock_reserve(KAL_CONTENT1_PHYS, KAL_CONTENT1_SIZE);
 	memblock_remove(KAL_UNCACHED0_PHYS, KAL_UNCACHED0_SIZE);
 	memblock_remove(KAL_UNCACHED1_PHYS, KAL_UNCACHED1_SIZE);
-	nevis_kal_mem_reserved = true;
+	nevis_kal_uncached0_size = KAL_UNCACHED0_SIZE;
+	nevis_kal_uncached1_size = KAL_UNCACHED1_SIZE;
 }
 
 /*
